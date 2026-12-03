@@ -88,6 +88,27 @@ jobs:
           name: mac-zip
           path: Bliss-Phil-Mac.zip
 
+      # Installer: puts both plugins in the right folders, no Terminal needed
+      - name: Build installer
+        run: |
+          mkdir -p pkgroot/vst3 pkgroot/au
+          cp -R "build/BlissPhil_artefacts/Release/VST3/Bliss Phil.vst3" pkgroot/vst3/
+          cp -R "build/BlissPhil_artefacts/Release/AU/Bliss Phil.component" pkgroot/au/
+          for kind in vst3 au; do
+            pkgbuild --analyze --root pkgroot/$kind $kind.plist
+            plutil -replace 0.BundleIsRelocatable -bool NO $kind.plist
+          done
+          pkgbuild --root pkgroot/vst3 --component-plist vst3.plist --install-location "/Library/Audio/Plug-Ins/VST3" --identifier com.upgraded.blissphil.vst3 --version 0.1 vst3.pkg
+          pkgbuild --root pkgroot/au --component-plist au.plist --install-location "/Library/Audio/Plug-Ins/Components" --identifier com.upgraded.blissphil.au --version 0.1 au.pkg
+          productbuild --package vst3.pkg --package au.pkg Bliss-Phil-Mac-Installer.pkg
+          pkgutil --payload-files Bliss-Phil-Mac-Installer.pkg | head -5 || true
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-installer
+          path: Bliss-Phil-Mac-Installer.pkg
+
   # Puts the latest builds on the repo's Releases page as simple downloads.
   release:
     name: Publish downloads
@@ -106,6 +127,7 @@ jobs:
           mkdir -p upload
           (cd dist/Bliss-Phil-Windows-VST3 && zip -qr ../../upload/Bliss-Phil-Windows.zip .)
           if [ -f dist/mac-zip/Bliss-Phil-Mac.zip ]; then cp dist/mac-zip/Bliss-Phil-Mac.zip upload/; fi
+          if [ -f dist/mac-installer/Bliss-Phil-Mac-Installer.pkg ]; then cp dist/mac-installer/Bliss-Phil-Mac-Installer.pkg upload/; fi
           ls -la upload
 
       # Also kept on a 'downloads' branch, so the website can pick up the latest files
@@ -131,4 +153,4 @@ jobs:
           gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create latest upload/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Bliss Phil (latest build)" \
-            --notes "Windows: unzip and put the Bliss Phil.vst3 folder in C:\\Program Files\\Common Files\\VST3, then rescan in Ableton. Mac: see the README for install steps."
+            --notes "Windows: unzip and put the Bliss Phil.vst3 folder in C:\\Program Files\\Common Files\\VST3, then rescan in Ableton. Mac: open Bliss-Phil-Mac-Installer.pkg (if macOS blocks it, System Settings > Privacy & Security > Open Anyway)."

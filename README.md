@@ -19,11 +19,9 @@ Unzip `Bliss-Phil-Windows.zip` (from bringthebeatmack.com or the repo's Releases
 
 ## Installing (Mac)
 
-1. Unzip `Bliss-Phil-Mac.zip`.
-2. Move `Bliss Phil.vst3` into `/Library/Audio/Plug-Ins/VST3` and `Bliss Phil.component` into `/Library/Audio/Plug-Ins/Components`.
-3. The plugin is not signed with an Apple Developer ID yet, so macOS will block it at first. In Terminal run:
-   `sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Bliss Phil.vst3" "/Library/Audio/Plug-Ins/Components/Bliss Phil.component"`
-4. Rescan plugins in Ableton (or restart Logic).
+1. Open `Bliss-Phil-Mac-Installer.pkg`. It puts the VST3 and Audio Unit versions in the right folders.
+2. If macOS says it can't be opened, go to System Settings, Privacy & Security, scroll down and click **Open Anyway**, then open the installer again.
+3. Rescan plugins in Ableton, or restart Logic.
 
 ## Tuning
 
