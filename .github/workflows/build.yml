@@ -1,0 +1,134 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Offline tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libraries
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxext-dev libfreetype-dev libfontconfig1-dev libglu1-mesa-dev
+
+      - name: Build tests
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBLISS_BUILD_TESTS=ON
+          cmake --build build --target BlissEngineTest BlissProcessorTest --parallel
+
+      - name: Run tests
+        run: |
+          ./build/BlissEngineTest
+          ./build/BlissProcessorTest_artefacts/Release/BlissProcessorTest
+
+  windows:
+    name: Windows VST3
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target BlissPhil_VST3 --parallel
+
+      - name: Upload plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bliss-Phil-Windows-VST3
+          path: build/BlissPhil_artefacts/Release/VST3/
+
+  mac:
+    name: Mac VST3 + AU
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --target BlissPhil_VST3 BlissPhil_AU --parallel
+
+      - name: Check it runs on both Apple Silicon and Intel
+        run: |
+          lipo -info "build/BlissPhil_artefacts/Release/VST3/Bliss Phil.vst3/Contents/MacOS/Bliss Phil"
+          lipo -info "build/BlissPhil_artefacts/Release/AU/Bliss Phil.component/Contents/MacOS/Bliss Phil"
+
+      - name: Validate the Audio Unit with Apple's checker
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/BlissPhil_artefacts/Release/AU/Bliss Phil.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Blph Upgd
+
+      - name: Package
+        run: |
+          mkdir -p package
+          cp -R "build/BlissPhil_artefacts/Release/VST3/Bliss Phil.vst3" package/
+          cp -R "build/BlissPhil_artefacts/Release/AU/Bliss Phil.component" package/
+
+      - name: Upload plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bliss-Phil-Mac-VST3-AU
+          path: package/
+
+      # Zipped on the Mac so the bundles keep their Mac file permissions
+      - name: Zip for the release page
+        run: cd package && ditto -c -k --sequesterRsrc . ../Bliss-Phil-Mac.zip
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-zip
+          path: Bliss-Phil-Mac.zip
+
+  # Puts the latest builds on the repo's Releases page as simple downloads.
+  release:
+    name: Publish downloads
+    needs: [windows, mac]
+    if: always() && needs.windows.result == 'success' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Gather files
+        run: |
+          mkdir -p upload
+          (cd dist/Bliss-Phil-Windows-VST3 && zip -qr ../../upload/Bliss-Phil-Windows.zip .)
+          if [ -f dist/mac-zip/Bliss-Phil-Mac.zip ]; then cp dist/mac-zip/Bliss-Phil-Mac.zip upload/; fi
+          ls -la upload
+
+      # Also kept on a 'downloads' branch, so the website can pick up the latest files
+      - name: Update downloads branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          REMOTE="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git clone -q --depth 1 --branch downloads "$REMOTE" dl 2>/dev/null || { mkdir dl && git -C dl init -q -b downloads; }
+          cp upload/* dl/
+          cd dl
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -q --orphan latest
+          git add -A
+          git commit -q -m "Builds from ${GITHUB_SHA}"
+          git push -q -f "$REMOTE" latest:downloads
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create latest upload/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Bliss Phil (latest build)" \
+            --notes "Windows: unzip and put the Bliss Phil.vst3 folder in C:\\Program Files\\Common Files\\VST3, then rescan in Ableton. Mac: see the README for install steps."
