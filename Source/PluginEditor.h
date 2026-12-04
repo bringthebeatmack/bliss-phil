@@ -72,13 +72,14 @@ public:
 private:
     using Attachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 
-    void setUpKnob (juce::Slider&, double resetValue, bool big);
+    void setUpKnob (juce::Slider&, double resetValue, bool big, bool accent = false);
 
     BlissPhilProcessor& processor;
     BlissLook look;
 
-    juce::Slider blissKnob, organKnob, pluckKnob, airKnob, warbleKnob, volumeKnob;
-    std::unique_ptr<Attachment> blissAttachment, organAttachment, pluckAttachment, airAttachment, warbleAttachment, volumeAttachment;
+    juce::Slider blissKnob, organKnob, pluckKnob, padKnob, airKnob, warbleKnob, buildKnob, volumeKnob;
+    std::unique_ptr<Attachment> blissAttachment, organAttachment, pluckAttachment, padAttachment, airAttachment, warbleAttachment,
+                                buildAttachment, volumeAttachment;
     Drawbar deepBar, bodyBar, shineBar;
     LeslieView leslieView;
     SegmentedControl leslieSpeed;

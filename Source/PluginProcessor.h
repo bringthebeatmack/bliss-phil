@@ -51,6 +51,8 @@ private:
     std::atomic<float>* shine = nullptr;
     std::atomic<float>* organ = nullptr;
     std::atomic<float>* pluck = nullptr;
+    std::atomic<float>* pad = nullptr;
+    std::atomic<float>* build = nullptr;
     std::atomic<float>* air = nullptr;
     std::atomic<float>* warble = nullptr;
     std::atomic<float>* leslie = nullptr;

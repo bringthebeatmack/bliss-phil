@@ -28,6 +28,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlissPhilProcessor::createLa
     drawbar ("shine", "Shine", 2.0f);
     amount ("organ", "Organ", 0.8f);
     amount ("pluck", "Pluck", 0.5f);
+    amount ("pad", "Pad", 0.5f);
+    amount ("build", "Build", 0.0f);
     amount ("air", "Air", 0.3f);
     amount ("warble", "Warble", 0.3f);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "leslie", 1 }, "Leslie", leslieNames, 0));
@@ -47,6 +49,8 @@ BlissPhilProcessor::BlissPhilProcessor()
     shine  = parameters.getRawParameterValue ("shine");
     organ  = parameters.getRawParameterValue ("organ");
     pluck  = parameters.getRawParameterValue ("pluck");
+    pad    = parameters.getRawParameterValue ("pad");
+    build  = parameters.getRawParameterValue ("build");
     air    = parameters.getRawParameterValue ("air");
     warble = parameters.getRawParameterValue ("warble");
     leslie = parameters.getRawParameterValue ("leslie");
@@ -75,6 +79,8 @@ void BlissPhilProcessor::pushSettings()
     s.shine  = shine->load() / 8.0f;
     s.organ  = organ->load();
     s.pluck  = pluck->load();
+    s.pad    = pad->load();
+    s.build  = build->load();
     s.air    = air->load();
     s.warble = warble->load();
     s.leslieFast = leslie->load() > 0.5f;

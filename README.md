@@ -1,12 +1,13 @@
 # Bliss Phil
 
-A free blissed-out keys synth from **Upgraded**. Soft old organ, warm plucks and a breath of air, through a spinning Leslie, tape warble and a big lush reverb.
+A free blissed-out keys synth from **Upgraded**. Soft old organ, warm plucks, a big sustained pad and a breath of air, through a spinning Leslie, tape warble and a big lush reverb.
 
 One big knob: **Bliss**. Turn it up and the tone opens, the release gets longer, the Leslie starts to swirl, the tape wobbles more and the whole thing washes out into the reverb. Double-click any knob to reset it.
 
 - **Drawbars** (Deep, Body, Shine): pull down for more, 0 to 8 like a real organ. Deep is the 16' sub, Body is the 8' and 4', Shine is the top drawbars.
 - **Leslie** (Slow / Fast): the rotating speaker. It speeds up and slows down gradually like a real cabinet. The mod wheel also switches it to fast.
-- **Organ**, **Pluck**: how much of each sound. Every note plays both, so turn one down to hear the other on its own.
+- **Organ**, **Pluck**, **Pad**: how much of each sound. Every note plays all three, so turn the others down to hear one on its own. The pad fades in slowly and holds for as long as you hold the keys.
+- **Build**: for buildups. Turn it up and the pad opens, a noise riser swells in, the pitch lifts, the Leslie speeds up and the reverb grows. Draw it in over 8 or 16 bars, then back to zero for the drop.
 - **Air**: breath on each note, plus tape hiss and record crackle while you play.
 - **Warble**: tape wow and flutter, slightly out of tune in the good way.
 - **Volume**: output level.

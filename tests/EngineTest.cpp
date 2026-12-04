@@ -109,7 +109,47 @@ int main (int argc, char** argv)
         check (held && e.activeVoices() == 0, "sustain pedal holds then releases");
     }
 
-    // 6. Demo: soft chords with plucks over the top, Bliss rising through the second pass
+    // 6. Pad on its own: fades in, sensible level, fades out and frees the voice
+    {
+        bliss::Engine e; e.prepare (sr, block);
+        bliss::Settings set; set.organ = 0; set.pluck = 0; set.air = 0; set.pad = 1.0f; e.setSettings (set);
+        std::vector<float> l (block), r (block);
+        Stats first, held;
+        for (int n : { 53, 57, 60, 64 }) e.noteOn (n, 0.8f);
+        for (int b = 0; b < 4 * sr / block; ++b)
+        {
+            e.render (l.data(), r.data(), block);
+            for (int i = 0; i < block; ++i) (b < 20 * sr / 1000 / block + 1 ? first : held).add (l[i]);
+        }
+        char msg[200];
+        std::snprintf (msg, sizeof msg, "pad chord fades in (first 20ms peak %.1f dB), then holds at peak %.1f dB, rms %.1f dB",
+                       first.peakDb(), held.peakDb(), held.rmsDb());
+        check (held.finite && first.peakDb() < held.peakDb() - 20.0f && held.peakDb() < -3.0f && held.rmsDb() > -30.0f, msg);
+        e.allNotesOff();
+        for (int b = 0; b < 25 * sr / block; ++b) e.render (l.data(), r.data(), block);
+        check (e.activeVoices() == 0, "pad releases and frees its voices");
+    }
+
+    // 7. Build all the way up on a big chord, then straight back down
+    {
+        bliss::Engine e; e.prepare (sr, block);
+        bliss::Settings set; set.pad = 1.0f; set.bliss = 0.6f; e.setSettings (set);
+        for (int n : { 48, 55, 60, 64, 67, 71 }) e.noteOn (n, 1.0f);
+        std::vector<float> l (block), r (block);
+        Stats before, built;
+        for (int b = 0; b < 3 * sr / block; ++b) { e.render (l.data(), r.data(), block); for (int i = 0; i < block; ++i) before.add (l[i]); }
+        set.build = 1.0f; e.setSettings (set);
+        for (int b = 0; b < 3 * sr / block; ++b) { e.render (l.data(), r.data(), block); for (int i = 0; i < block; ++i) { built.add (l[i]); built.add (r[i]); } }
+        char msg[200];
+        std::snprintf (msg, sizeof msg, "full Build: louder and brighter (rms %.1f -> %.1f dB), peak %.1f dB", before.rmsDb(), built.rmsDb(), built.peakDb());
+        check (built.finite && built.rmsDb() > before.rmsDb() && built.peak < 0.95f, msg);
+        set.build = 0.0f; e.setSettings (set);
+        e.allNotesOff();
+        for (int b = 0; b < 30 * sr / block; ++b) e.render (l.data(), r.data(), block);
+        check (e.activeVoices() == 0, "drops back and frees everything");
+    }
+
+    // 8. Demo: soft chords with plucks over the top, Bliss rising through the second pass
     if (argc > 1)
     {
         const float beat = 60.0f / 78.0f;
@@ -149,11 +189,15 @@ int main (int argc, char** argv)
         for (int pos = 0; pos < frames; pos += block)
         {
             const float t = (float) pos / (float) sr;
+            // Pass one: soft pad and organ with plucks. Pass two: Build rises over 16 beats, then drops.
             const float passTwo = 16 * beat;
-            const float b = t < passTwo ? 0.15f : std::min (0.95f, 0.15f + 0.8f * (t - passTwo) / (14 * beat));
-            bliss::Settings k; k.bliss = b; k.organ = 0.85f; k.pluck = 0.0f; k.air = 0.35f; k.warble = 0.3f;
-            k.leslieFast = (t > passTwo + 8 * beat && t < passTwo + 11 * beat);
-            bliss::Settings p; p.bliss = b; p.organ = 0.0f; p.pluck = 0.7f; p.air = 0.0f; p.warble = 0.3f;
+            const float b = 0.45f;
+            const float build = t < passTwo ? 0.0f : std::min (1.0f, (t - passTwo) / (16 * beat));
+            const bool dropped = t >= 32 * beat;
+            bliss::Settings k; k.bliss = b; k.organ = 0.45f; k.pad = 0.9f; k.pluck = 0.0f; k.air = 0.3f; k.warble = 0.3f;
+            k.build = dropped ? 0.0f : build;
+            bliss::Settings p; p.bliss = b; p.organ = 0.0f; p.pad = 0.0f; p.pluck = 0.7f; p.air = 0.0f; p.warble = 0.3f;
+            p.build = k.build;
             keys.setSettings (k); plucks.setSettings (p);
 
             const int n = std::min (block, frames - pos);

@@ -241,6 +241,8 @@ BlissPhilEditor::BlissPhilEditor (BlissPhilProcessor& p)
     setUpKnob (blissKnob, 0.25, true);
     setUpKnob (organKnob, 0.8, false);
     setUpKnob (pluckKnob, 0.5, false);
+    setUpKnob (padKnob, 0.5, false);
+    setUpKnob (buildKnob, 0.0, false, true);
     setUpKnob (airKnob, 0.3, false);
     setUpKnob (warbleKnob, 0.3, false);
     setUpKnob (volumeKnob, 0.0, false);
@@ -254,11 +256,13 @@ BlissPhilEditor::BlissPhilEditor (BlissPhilProcessor& p)
     blissAttachment  = std::make_unique<Attachment> (processor.parameters, "bliss", blissKnob);
     organAttachment  = std::make_unique<Attachment> (processor.parameters, "organ", organKnob);
     pluckAttachment  = std::make_unique<Attachment> (processor.parameters, "pluck", pluckKnob);
+    padAttachment    = std::make_unique<Attachment> (processor.parameters, "pad", padKnob);
+    buildAttachment  = std::make_unique<Attachment> (processor.parameters, "build", buildKnob);
     airAttachment    = std::make_unique<Attachment> (processor.parameters, "air", airKnob);
     warbleAttachment = std::make_unique<Attachment> (processor.parameters, "warble", warbleKnob);
     volumeAttachment = std::make_unique<Attachment> (processor.parameters, "volume", volumeKnob);
 
-    setSize (680, 564);
+    setSize (780, 564);
 }
 
 BlissPhilEditor::~BlissPhilEditor()
@@ -266,14 +270,14 @@ BlissPhilEditor::~BlissPhilEditor()
     setLookAndFeel (nullptr);
 }
 
-void BlissPhilEditor::setUpKnob (juce::Slider& knob, double resetValue, bool big)
+void BlissPhilEditor::setUpKnob (juce::Slider& knob, double resetValue, bool big, bool accent)
 {
     knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     knob.setTextBoxStyle (juce::Slider::TextBoxBelow, true, 110, 22);
     knob.setDoubleClickReturnValue (true, resetValue);
     knob.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     knob.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    knob.setColour (juce::Slider::textBoxTextColourId, big ? BlissLook::green : BlissLook::text);
+    knob.setColour (juce::Slider::textBoxTextColourId, big || accent ? BlissLook::green : BlissLook::text);
     knob.getProperties().set ("big", big);
     knob.setMouseDragSensitivity (big ? 320 : 220);
     addAndMakeVisible (knob);
@@ -324,9 +328,12 @@ void BlissPhilEditor::paint (juce::Graphics& g)
     g.fillRect (30, 376, getWidth() - 60, 1);
     g.setColour (BlissLook::dimText);
     g.setFont (FontOptions (12.0f, Font::bold).withKerningFactor (0.1f));
-    for (auto [knob, name] : { std::pair<Component*, const char*> { &organKnob, "ORGAN" }, { &pluckKnob, "PLUCK" },
-                               { &airKnob, "AIR" }, { &warbleKnob, "WARBLE" }, { &volumeKnob, "VOLUME" } })
+    for (auto [knob, name] : { std::pair<Component*, const char*> { &organKnob, "ORGAN" }, { &pluckKnob, "PLUCK" }, { &padKnob, "PAD" },
+                               { &airKnob, "AIR" }, { &warbleKnob, "WARBLE" }, { &buildKnob, "BUILD" }, { &volumeKnob, "VOLUME" } })
+    {
+        g.setColour (knob == &buildKnob ? BlissLook::green : BlissLook::dimText);
         g.drawText (name, knob->getX(), knob->getBottom() + 2, knob->getWidth(), 16, Justification::centred);
+    }
 
     // Label along the bottom
     g.setColour (BlissLook::green);
@@ -353,9 +360,9 @@ void BlissPhilEditor::resized()
     leslieSpeed.setBounds (leslieLeft, barTop + barHeight - 28, leslieWidth, 28);
 
     // Bottom row
-    const int left = 40, columns = 5;
+    const int left = 40, columns = 7;
     const int colWidth = (getWidth() - 2 * left) / columns;
-    juce::Slider* knobs[] = { &organKnob, &pluckKnob, &airKnob, &warbleKnob, &volumeKnob };
+    juce::Slider* knobs[] = { &organKnob, &pluckKnob, &padKnob, &airKnob, &warbleKnob, &buildKnob, &volumeKnob };
     for (int i = 0; i < columns; ++i)
         knobs[i]->setBounds (left + i * colWidth + (colWidth - 100) / 2, 392, 100, 96);
 }

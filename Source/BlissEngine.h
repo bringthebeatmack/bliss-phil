@@ -48,6 +48,21 @@ namespace Tuning
     constexpr float wowMs = 2.4f, flutterMs = 0.12f, driftMs = 0.9f;
     constexpr float blissWarble = 0.5f;
 
+    // Pad: fade-in and fade-out times (seconds) at Bliss 0 and Bliss 1.
+    constexpr float padAttackMin = 0.9f,  padAttackMax = 2.4f;
+    constexpr float padReleaseMin = 1.6f, padReleaseMax = 4.5f;
+    // Detune of the pad's five oscillators, in cents, and where each sits left to right.
+    constexpr float padDetune[5] = { -13.0f, -5.5f, 0.0f, 6.0f, 12.5f };
+    constexpr float padSpread[5] = { 0.12f, 0.32f, 0.5f, 0.68f, 0.88f };
+    // Pad filter (Hz): closed and fully open (Bliss and Build both open it).
+    constexpr float padClosedHz = 650.0f, padOpenHz = 9000.0f;
+
+    // Build: what full Build adds.
+    constexpr float buildPitchSemitones = 1.5f;  // pitch lift
+    constexpr float buildRiserLevel = 0.22f;     // white noise riser
+    constexpr float buildReverbWet = 0.30f;      // extra reverb
+    constexpr float buildReverbDecay = 4.0f;     // extra seconds of tail
+
     constexpr int maxVoices = 16;
 }
 
@@ -152,7 +167,8 @@ struct Settings
 {
     float bliss  = 0.25f;
     float deep   = 0.75f, body = 1.0f, shine = 0.25f;  // drawbars
-    float organ  = 0.8f, pluck = 0.5f, air = 0.3f, warble = 0.3f;
+    float organ  = 0.8f, pluck = 0.5f, pad = 0.5f, air = 0.3f, warble = 0.3f;
+    float build  = 0.0f;
     bool  leslieFast = false;
     float volume = 1.0f;
 };
@@ -184,11 +200,18 @@ struct Voice
     bool pluckActive = false;
     float pan = 0.5f;
 
+    // Pad: five softly detuned saws, a warm sine and an octave shimmer
+    std::array<float, 5> padPhase {};
+    std::array<float, 5> padInc {};
+    float padSinePhase = 0, padSineInc = 0, shimmerPhase = 0;
+    float padEnv = 0;
+    bool padReleasing = false, padActive = false;
+
     // Air: a breath of filtered noise that follows the note
     Svf breath;
     Noise noise;
 
-    bool isActive() const noexcept { return organActive || pluckActive; }
+    bool isActive() const noexcept { return organActive || pluckActive || padActive; }
 };
 
 //==============================================================================
@@ -385,6 +408,8 @@ public:
         organBus.assign ((size_t) maxBlock, 0.0f);
         pluckL.assign ((size_t) maxBlock, 0.0f);
         pluckR.assign ((size_t) maxBlock, 0.0f);
+        padL.assign ((size_t) maxBlock, 0.0f);
+        padR.assign ((size_t) maxBlock, 0.0f);
         mixL.assign ((size_t) maxBlock, 0.0f);
         mixR.assign ((size_t) maxBlock, 0.0f);
         wetL.assign ((size_t) maxBlock, 0.0f);
@@ -410,8 +435,8 @@ public:
         for (auto& v : voices)
         {
             v.note = -1; v.keyDown = v.sustained = false;
-            v.organActive = v.pluckActive = false;
-            v.organEnv = 0; v.pluckGate = 0; v.tineEnv = 0;
+            v.organActive = v.pluckActive = v.padActive = false;
+            v.organEnv = 0; v.pluckGate = 0; v.tineEnv = 0; v.padEnv = 0;
             v.string.clear();
             v.breath.reset();
         }
@@ -419,6 +444,9 @@ public:
         reverb.reset();
         for (auto& w : warbleDelay) w.clear();
         for (auto& t : tone) t.reset();
+        for (auto& f : padFilter) f.reset();
+        for (auto& f : riserFilter) f.reset();
+        appliedLift = 1.0f;
         activity = 0;
         sustainPedal = false;
         current = target;
@@ -454,6 +482,8 @@ public:
         v->startedAt = ++clock;
         v->organReleasing = false;
         v->organActive = true;
+        v->padReleasing = false;
+        v->padActive = true;
         v->pan = std::clamp (0.5f + (float) (note - 60) / 48.0f * 0.45f, 0.1f, 0.9f);
 
         const float freq = noteFrequency (note);
@@ -462,6 +492,8 @@ public:
             v->organEnv = 0;
             for (int p = 0; p < numPartials; ++p)
                 v->phase[(size_t) p] = v->noise.next01(); // tonewheels never stop turning
+            for (auto& ph : v->padPhase) ph = v->noise.next01();
+            v->padEnv = 0;
             v->breath.reset();
         }
 
@@ -499,7 +531,7 @@ public:
             {
                 v.keyDown = false;
                 if (sustainPedal) v.sustained = true;
-                else              v.organReleasing = true;
+                else              v.organReleasing = v.padReleasing = true;
             }
     }
 
@@ -508,21 +540,20 @@ public:
         sustainPedal = down;
         if (! down)
             for (auto& v : voices)
-                if (v.sustained) { v.sustained = false; v.organReleasing = true; }
+                if (v.sustained) { v.sustained = false; v.organReleasing = v.padReleasing = true; }
     }
 
     void setPitchBend (float semitones)
     {
         bendRatio = std::pow (2.0f, semitones / 12.0f);
-        for (auto& v : voices)
-            if (v.isActive()) updateIncrements (v);
+        retuneAll();
     }
 
     void setModWheel (float value) noexcept { modWheel = value; }
 
     void allNotesOff()
     {
-        for (auto& v : voices) { v.keyDown = false; v.sustained = false; v.organReleasing = true; }
+        for (auto& v : voices) { v.keyDown = false; v.sustained = false; v.organReleasing = v.padReleasing = true; }
         sustainPedal = false;
     }
 
@@ -554,9 +585,15 @@ private:
 
     static float noteFrequency (int note) noexcept { return 440.0f * std::pow (2.0f, (float) (note - 69) / 12.0f); }
 
+    void retuneAll() noexcept
+    {
+        for (auto& v : voices)
+            if (v.isActive()) updateIncrements (v);
+    }
+
     void updateIncrements (Voice& v) noexcept
     {
-        const float freq = noteFrequency (v.note) * bendRatio;
+        const float freq = noteFrequency (v.note) * bendRatio * appliedLift;
         for (int p = 0; p < numPartials; ++p)
         {
             float f = freq * partialRatios[(size_t) p];
@@ -568,6 +605,21 @@ private:
         v.stringDelay = std::clamp (sampleRate / freq - 0.5f, 2.0f, (float) v.string.buffer.size() - 4.0f);
         v.tineInc = freq / sampleRate;
         v.breath.set (sampleRate, std::clamp (freq * 2.0f, 400.0f, 7000.0f), 1.3f);
+        for (int o = 0; o < 5; ++o)
+            v.padInc[(size_t) o] = freq * std::pow (2.0f, Tuning::padDetune[o] / 1200.0f) / sampleRate;
+        v.padSineInc = freq / sampleRate;
+    }
+
+    // Saw with the corners smoothed off so it doesn't fizz (polyBLEP)
+    static float saw (float& phase, float inc) noexcept
+    {
+        const float t = phase;
+        float y = 2.0f * t - 1.0f;
+        if (t < inc)             { const float x = t / inc;          y -= x + x - x * x - 1.0f; }
+        else if (t > 1.0f - inc) { const float x = (t - 1.0f) / inc; y -= x * x + x + x + 1.0f; }
+        phase += inc;
+        if (phase >= 1.0f) phase -= 1.0f;
+        return y;
     }
 
     void renderChunk (float* left, float* right, int n)
@@ -579,9 +631,15 @@ private:
         ease (current.bliss, target.bliss);
         ease (current.deep, target.deep);   ease (current.body, target.body);  ease (current.shine, target.shine);
         ease (current.organ, target.organ); ease (current.pluck, target.pluck);
+        ease (current.pad, target.pad);     ease (current.build, target.build);
         ease (current.air, target.air);     ease (current.warble, target.warble);
         ease (current.volume, target.volume);
         const float b = current.bliss;
+        const float build = current.build;
+
+        // Build lifts the pitch, mostly towards the top of the knob
+        const float lift = std::pow (2.0f, Tuning::buildPitchSemitones * build * build * build / 12.0f);
+        if (std::abs (lift - appliedLift) > 1.0e-5f) { appliedLift = lift; retuneAll(); }
 
         // Drawbar weights
         std::array<float, numPartials> weight {
@@ -592,6 +650,19 @@ private:
         const float organGain = current.organ * 0.2f / std::sqrt (1.0f + weightSum);
         const float pluckGain = current.pluck * 0.3f;
         const float breathGain = current.air * 0.45f;
+        const float padGain = current.pad * 0.05f * (1.0f - 0.3f * build); // the open filter adds plenty of level by itself
+        const float shimmerGain = 0.10f + 0.22f * b;
+        const float padAttackStep = 1.0f / ((Tuning::padAttackMin + (Tuning::padAttackMax - Tuning::padAttackMin) * b) * sampleRate);
+        const float padReleaseCoef = std::pow (0.001f, 1.0f / ((Tuning::padReleaseMin + (Tuning::padReleaseMax - Tuning::padReleaseMin) * b) * sampleRate));
+        std::array<float, 5> spreadL, spreadR;
+        for (int o = 0; o < 5; ++o)
+        {
+            spreadL[(size_t) o] = std::sqrt (1.0f - Tuning::padSpread[o]);
+            spreadR[(size_t) o] = std::sqrt (Tuning::padSpread[o]);
+        }
+        shimmerLfo += (float) n * 0.13f / sampleRate;
+        if (shimmerLfo >= 1.0f) shimmerLfo -= 1.0f;
+        const float shimmerWobble = 0.6f + 0.4f * sine() (shimmerLfo);
 
         const float attackStep = 1.0f / (Tuning::organAttack * sampleRate);
         const float release = Tuning::releaseMin + (Tuning::releaseMax - Tuning::releaseMin) * b;
@@ -601,6 +672,8 @@ private:
         std::fill (organBus.begin(), organBus.begin() + n, 0.0f);
         std::fill (pluckL.begin(), pluckL.begin() + n, 0.0f);
         std::fill (pluckR.begin(), pluckR.begin() + n, 0.0f);
+        std::fill (padL.begin(), padL.begin() + n, 0.0f);
+        std::fill (padR.begin(), padR.begin() + n, 0.0f);
 
         bool anyActive = false;
         for (auto& v : voices)
@@ -640,6 +713,37 @@ private:
                     organBus[(size_t) i] += (organ * organGain + air) * env;
                 }
 
+                // Pad
+                if (v.padActive)
+                {
+                    if (v.padReleasing)
+                    {
+                        v.padEnv *= padReleaseCoef;
+                        if (v.padEnv < 1.0e-4f) { v.padEnv = 0; v.padActive = false; }
+                    }
+                    else if (v.padEnv < 1.0f)
+                        v.padEnv = std::min (1.0f, v.padEnv + padAttackStep);
+
+                    // Ease in on a curve, so the fade-in feels smooth rather than linear
+                    const float env = v.padEnv * v.padEnv * (3.0f - 2.0f * v.padEnv) * vel * padGain;
+                    if (env > 0.0f)
+                    {
+                        float l = 0, r = 0;
+                        for (int o = 0; o < 5; ++o)
+                        {
+                            const float x = saw (v.padPhase[(size_t) o], v.padInc[(size_t) o]);
+                            l += x * spreadL[(size_t) o];
+                            r += x * spreadR[(size_t) o];
+                        }
+                        const float warm = sine() (v.padSinePhase) * 0.9f;
+                        const float shimmer = sine() (v.shimmerPhase) * shimmerGain * shimmerWobble;
+                        v.padSinePhase += v.padSineInc;      if (v.padSinePhase >= 1.0f) v.padSinePhase -= 1.0f;
+                        v.shimmerPhase += v.padSineInc * 2.0f; if (v.shimmerPhase >= 1.0f) v.shimmerPhase -= 1.0f;
+                        padL[(size_t) i] += (l + warm + shimmer) * env;
+                        padR[(size_t) i] += (r + warm + shimmer) * env;
+                    }
+                }
+
                 // Pluck
                 if (v.pluckActive)
                 {
@@ -666,7 +770,7 @@ private:
         }
 
         // Organ through the Leslie
-        const float leslieSpeed = (target.leslieFast || modWheel > 0.5f) ? 1.0f : Tuning::blissLeslie * b * b;
+        const float leslieSpeed = (target.leslieFast || modWheel > 0.5f) ? 1.0f : std::max (Tuning::blissLeslie * b * b, build);
         for (int i = 0; i < n; ++i)
         {
             const float x = organBus[(size_t) i] * 1.4f;
@@ -694,8 +798,29 @@ private:
             mixR[(size_t) i] += pluckR[(size_t) i] + (hiss * 0.9f + pop * cracklePan) * a;
         }
 
+        // Pad through its own filter: Bliss opens it a little, Build opens it all the way
+        const float padOpen = std::clamp (0.3f * b + build, 0.0f, 1.0f);
+        const float padCutoff = Tuning::padClosedHz * std::pow (Tuning::padOpenHz / Tuning::padClosedHz, padOpen);
+        const float padQ = 0.62f + 0.5f * build;
+        for (auto& f : padFilter) f.set (sampleRate, padCutoff, padQ);
+        // Riser: noise swept upwards as Build goes up
+        const float riserLevel = Tuning::buildRiserLevel * build * build * activity;
+        for (auto& f : riserFilter) f.set (sampleRate, 300.0f * std::pow (30.0f, build), 1.1f);
+        for (int i = 0; i < n; ++i)
+        {
+            const float pl = padFilter[1].lowpass (padFilter[0].lowpass (padL[(size_t) i]));
+            const float pr = padFilter[3].lowpass (padFilter[2].lowpass (padR[(size_t) i]));
+            mixL[(size_t) i] += pl;
+            mixR[(size_t) i] += pr;
+            if (riserLevel > 0.0f)
+            {
+                mixL[(size_t) i] += riserFilter[0].bandpass (riserNoise[0].next()) * riserLevel;
+                mixR[(size_t) i] += riserFilter[1].bandpass (riserNoise[1].next()) * riserLevel;
+            }
+        }
+
         // Tone: Bliss opens it up
-        const float cutoff = Tuning::toneClosedHz * std::pow (Tuning::toneOpenHz / Tuning::toneClosedHz, b);
+        const float cutoff = Tuning::toneClosedHz * std::pow (Tuning::toneOpenHz / Tuning::toneClosedHz, std::max (b, build));
         tone[0].set (sampleRate, cutoff, 0.6f);
         tone[1].set (sampleRate, cutoff, 0.6f);
         for (int i = 0; i < n; ++i)
@@ -729,10 +854,11 @@ private:
         }
 
         // The wash
-        reverb.setDecay (Tuning::reverbDecayMin + (Tuning::reverbDecayMax - Tuning::reverbDecayMin) * b);
+        reverb.setDecay (Tuning::reverbDecayMin + (Tuning::reverbDecayMax - Tuning::reverbDecayMin) * b + Tuning::buildReverbDecay * build);
         reverb.process (mixL.data(), mixR.data(), wetL.data(), wetR.data(), n);
-        const float wet = Tuning::reverbWetMin + (Tuning::reverbWetMax - Tuning::reverbWetMin) * std::pow (b, 1.2f);
-        const float dry = 1.0f - Tuning::dryDuck * b;
+        const float wet = Tuning::reverbWetMin + (Tuning::reverbWetMax - Tuning::reverbWetMin) * std::pow (b, 1.2f)
+                          + Tuning::buildReverbWet * build;
+        const float dry = 1.0f - Tuning::dryDuck * b - 0.3f * build;
 
         for (int i = 0; i < n; ++i)
         {
@@ -756,7 +882,11 @@ private:
     float bendRatio = 1.0f, modWheel = 0.0f;
     Settings target, current;
 
-    std::vector<float> organBus, pluckL, pluckR, mixL, mixR, wetL, wetR;
+    std::vector<float> organBus, pluckL, pluckR, padL, padR, mixL, mixR, wetL, wetR;
+    std::array<Svf, 4> padFilter;   // two in a row per side, for a smoother slope
+    std::array<Svf, 2> riserFilter;
+    Noise riserNoise[2] { Noise { 0x2545f491u }, Noise { 0x7a3c19d1u } };
+    float appliedLift = 1.0f, shimmerLfo = 0;
     Leslie leslie;
     LushReverb reverb;
     std::array<Svf, 2> tone;
